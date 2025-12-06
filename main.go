@@ -237,6 +237,14 @@ func runClean(args []string) {
 	isCurrent := false
 	if cwd, _ := os.Getwd(); strings.HasPrefix(cwd, path) {
 		isCurrent = true
+
+		// SAFETY CHECK: Do not delete if the path is the repo root
+		if path == repoRoot {
+			fmt.Printf("❌ Safety verification failed: Cannot delete the main repository root (%s).\n", path)
+			fmt.Println("   Use 'git worktree remove' manually if you really intend to do this.")
+			return
+		}
+
 		// Change to repo root to execute removal safely
 		if err := os.Chdir(repoRoot); err != nil {
 			fmt.Printf("⚠️  Failed to move to repo root: %v\n", err)
@@ -245,7 +253,13 @@ func runClean(args []string) {
 	}
 
 	// git worktree remove
-	run("git", "worktree", "remove", path, "--force")
+	err := run("git", "worktree", "remove", path, "--force")
+	if err != nil {
+		fmt.Printf("❌ 'git worktree remove' failed. Aborting deletion of files for safety.\n")
+		// If we failed, we should NOT delete the files.
+		return
+	}
+
 	// ディレクトリの実体を削除
 	os.RemoveAll(path)
 	fmt.Println("✨ Cleaned up.")
