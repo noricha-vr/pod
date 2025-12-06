@@ -229,24 +229,24 @@ func runClean(args []string) {
 		return
 	}
 	path := strings.Fields(selected)[0]
-	repoRoot := getRepoRoot()
-
 	fmt.Printf("🗑  Destroying Pod: %s\n", path)
 
 	// If we are deleting the current working directory (or a parent of it)
 	isCurrent := false
+	mainRepoRoot := getMainRepoRoot()
+
 	if cwd, _ := os.Getwd(); strings.HasPrefix(cwd, path) {
 		isCurrent = true
 
 		// SAFETY CHECK: Do not delete if the path is the repo root
-		if path == repoRoot {
+		if path == mainRepoRoot {
 			fmt.Printf("❌ Safety verification failed: Cannot delete the main repository root (%s).\n", path)
 			fmt.Println("   Use 'git worktree remove' manually if you really intend to do this.")
 			return
 		}
 
 		// Change to repo root to execute removal safely
-		if err := os.Chdir(repoRoot); err != nil {
+		if err := os.Chdir(mainRepoRoot); err != nil {
 			fmt.Printf("⚠️  Failed to move to repo root: %v\n", err)
 			return
 		}
@@ -292,6 +292,18 @@ func getRepoRoot() string {
 		os.Exit(1)
 	}
 	return strings.TrimSpace(out)
+}
+
+func getMainRepoRoot() string {
+	out, err := runCommandWithOutput("git", "worktree", "list")
+	if err != nil {
+		return getRepoRoot() // fallback
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) > 0 {
+		return strings.Fields(lines[0])[0]
+	}
+	return getRepoRoot()
 }
 
 func getWorktrees() string {
