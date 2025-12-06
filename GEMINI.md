@@ -20,3 +20,4 @@ Pod is a CLI tool written in Go for managing Git worktrees. It enables isolated 
 ## AI Instructions
 - When modifying `pod rm`, ALWAYS ensure safety checks for the main repo root are preserved.
 - `getMainRepoRoot` is critical for distinguishing the main worktree from others.
+- **Documentation**: Keep `README.md` (English) and `README_ja.md` (Japanese) synchronized.
