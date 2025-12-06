@@ -8,6 +8,7 @@ Pod is a lightweight CLI tool to manage git worktrees efficiently. It allows you
 - **⚡️ Fast Context Switching**: Switch between pods instantly.
 - **🛡 Safety First**: Prevents accidental deletion of your main repository.
 - **🧠 Editor Integration**: Opens your favorite editor (`POD_EDITOR`) automatically.
+- **📄 Config Replication**: Automatically copies untracked `.env` files (e.g., `.env.local`) to new pods.
 
 ## Installation
 
