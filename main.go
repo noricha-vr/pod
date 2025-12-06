@@ -71,7 +71,7 @@ func runNew(branchName string) {
 	mustRun("git", "worktree", "add", "-b", branchName, newDir)
 
 	// .env コピー
-	copyEnv(repoRoot, newDir)
+	copyEnvFiles(repoRoot, newDir)
 
 	// アプリ起動
 	openEditor(newDir)
@@ -118,7 +118,7 @@ func runPr() {
 		fmt.Println("⚠️  Worktree might already exist. Opening existing pod.")
 	}
 
-	copyEnv(repoRoot, newDir)
+	copyEnvFiles(repoRoot, newDir)
 	openEditor(newDir)
 }
 
@@ -311,25 +311,58 @@ func getWorktrees() string {
 	return out
 }
 
-func copyEnv(srcDir, destDir string) {
-	srcPath := filepath.Join(srcDir, ".env")
-	destPath := filepath.Join(destDir, ".env")
-
-	srcFile, err := os.Open(srcPath)
+func copyEnvFiles(srcDir, destDir string) {
+	// Find all files starting with .env in the source directory
+	matches, err := filepath.Glob(filepath.Join(srcDir, ".env*"))
 	if err != nil {
-		return // .envがない場合は何もしない
+		fmt.Printf("⚠️  Error globbing .env files: %v\n", err)
+		return
+	}
+
+	for _, srcPath := range matches {
+		filename := filepath.Base(srcPath)
+
+		// Check if file is tracked by git
+		// git ls-files --error-unmatch <file> returns exit code 0 if tracked, 1 if not.
+		// We only want to copy UNTRACKED files.
+		cmd := exec.Command("git", "ls-files", "--error-unmatch", srcPath)
+		// We need to run this command inside the repo root (srcDir)
+		cmd.Dir = srcDir
+		err := cmd.Run()
+
+		if err == nil {
+			// This means exit code 0 -> File IS tracked.
+			// Git worktree handles tracked files, so we SKIP.
+			// fmt.Printf("ℹ️  Skipping tracked file: %s\n", filename)
+			continue
+		}
+
+		// If err != nil, it likely means exit code 1 -> File is untracked (or ignored).
+		// Proceed to copy.
+
+		destPath := filepath.Join(destDir, filename)
+		copyFile(srcPath, destPath)
+		fmt.Printf("📄 Copied untracked config: %s\n", filename)
+	}
+}
+
+func copyFile(src, dest string) {
+	srcFile, err := os.Open(src)
+	if err != nil {
+		return
 	}
 	defer srcFile.Close()
 
-	destFile, err := os.Create(destPath)
+	destFile, err := os.Create(dest)
 	if err != nil {
-		fmt.Println("⚠️ Failed to create .env copy:", err)
+		fmt.Printf("⚠️  Failed to create copy %s: %v\n", dest, err)
 		return
 	}
 	defer destFile.Close()
 
-	io.Copy(destFile, srcFile)
-	fmt.Println("📄 .env replicated.")
+	if _, err := io.Copy(destFile, srcFile); err != nil {
+		fmt.Printf("⚠️  Failed to copy content to %s: %v\n", dest, err)
+	}
 }
 
 func openEditor(dir string) {
