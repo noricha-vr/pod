@@ -31,8 +31,16 @@ func TestPodIntegration(t *testing.T) {
 	runCmd(t, repoDir, "git", "add", "README.md")
 	runCmd(t, repoDir, "git", "commit", "-m", "Initial commit")
 
-	// Create .env file to test copying
+	// Create .env file to test copying (untracked)
 	runCmd(t, repoDir, "touch", ".env")
+
+	// Create .env.local (untracked)
+	runCmd(t, repoDir, "touch", ".env.local")
+
+	// Create .env.tracked (tracked)
+	runCmd(t, repoDir, "touch", ".env.tracked")
+	runCmd(t, repoDir, "git", "add", ".env.tracked")
+	runCmd(t, repoDir, "git", "commit", "-m", "Add tracked env file")
 
 	// 2. Build 'pod' binary
 	podBinary := filepath.Join(tempDir, "pod-cli")
@@ -75,9 +83,20 @@ func TestPodIntegration(t *testing.T) {
 		t.Fatalf("Expected pod directory %s does not exist", expectedDir)
 	}
 
-	// Verify .env copied
+	// Verify .env copied (untracked)
 	if _, err := os.Stat(filepath.Join(expectedDir, ".env")); os.IsNotExist(err) {
 		t.Errorf(".env was not copied to new pod")
+	}
+
+	// Verify .env.local copied (untracked)
+	if _, err := os.Stat(filepath.Join(expectedDir, ".env.local")); os.IsNotExist(err) {
+		t.Errorf(".env.local was not copied to new pod")
+	}
+
+	// Verify .env.tracked exists (via git worktree, BUT copyEnvFiles should have skipped it)
+	// We check if it exists (it should)
+	if _, err := os.Stat(filepath.Join(expectedDir, ".env.tracked")); os.IsNotExist(err) {
+		t.Errorf(".env.tracked does not exist in new pod")
 	}
 
 	// 4. Test `pod ls`
@@ -175,4 +194,66 @@ func runCmd(t *testing.T, dir string, name string, args ...string) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("Command %s %v failed in %s: %v\nOutput: %s", name, args, dir, err, out)
 	}
+}
+
+func TestCopyEnvFiles(t *testing.T) {
+	// Setup temp repo
+	tempDir, err := os.MkdirTemp("", "pod-test-unit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	srcDir := filepath.Join(tempDir, "src")
+	destDir := filepath.Join(tempDir, "dest")
+	if err := os.Mkdir(srcDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(destDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Init git in src
+	runCmd(t, srcDir, "git", "init")
+	runCmd(t, srcDir, "git", "config", "user.email", "you@example.com")
+	runCmd(t, srcDir, "git", "config", "user.name", "Your Name")
+
+	// 1. Untracked .env -> Should copy
+	os.WriteFile(filepath.Join(srcDir, ".env"), []byte("FOO=1"), 0644)
+
+	// 2. Untracked .env.local -> Should copy
+	os.WriteFile(filepath.Join(srcDir, ".env.local"), []byte("BAR=2"), 0644)
+
+	// 3. Tracked .env.tracked -> Should SKIP (assume git handles it)
+	trackedFile := filepath.Join(srcDir, ".env.tracked")
+	os.WriteFile(trackedFile, []byte("BAZ=3"), 0644)
+	runCmd(t, srcDir, "git", "add", ".env.tracked")
+	runCmd(t, srcDir, "git", "commit", "-m", "add tracked")
+
+	// 4. Ignored .env.ignored -> Should copy (it's untracked)
+	ignoredFile := filepath.Join(srcDir, ".env.ignored")
+	os.WriteFile(ignoredFile, []byte("QUX=4"), 0644)
+	os.WriteFile(filepath.Join(srcDir, ".gitignore"), []byte(".env.ignored"), 0644)
+	// Even if it is ignored, git ls-files --error-unmatch will fail (exit 1) because it is validly excluded?
+	// Actually git ls-files --error-unmatch checking depends if it is in the index.
+	// If it is ignored, it is NOT in the index. So it returns 1.
+	// So our logic will copy it. This is desired behavior for local config.
+
+	// RUN THE FUNCTION
+	copyEnvFiles(srcDir, destDir)
+
+	// ASSERTIONS
+	checkFile := func(name string, shouldExist bool) {
+		path := filepath.Join(destDir, name)
+		_, err := os.Stat(path)
+		exists := !os.IsNotExist(err)
+		if exists != shouldExist {
+			t.Errorf("File %s expectation failed: exists=%v, want=%v", name, exists, shouldExist)
+		}
+	}
+
+	checkFile(".env", true)
+	checkFile(".env.local", true)
+	checkFile(".env.tracked", false) // Should be skipped by our function
+	checkFile(".env.ignored", true)
 }
